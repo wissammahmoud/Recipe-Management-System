@@ -1,0 +1,217 @@
+Here's a complete, PRD-anchored integration guide for your `.claude` MD setup. Your stack is **Vite + React 18 + TypeScript + Tailwind CSS + shadcn/ui**, so all 5 components install via the shadcn CLI and drop straight into `frontend/src/components/ui/`.
+
+---
+
+## Prerequisites (run once)
+
+```bash
+# All 5 components share these two deps — install them together
+npm install framer-motion lucide-react
+# Expandable Tabs also needs:
+npm install usehooks-ts
+```
+
+---
+
+## Component 1 — Animated Glowing Search Bar
+
+**PRD anchors:** FR-7 (Hybrid Search), FR-8 (Filtered Search), Flow 4 (Search & Discovery)
+
+**Install:**
+```bash
+npx shadcn@latest add https://21st.dev/r/minhxthanh/animated-glowing-search-bar
+# drops into: frontend/src/components/ui/animated-glowing-search-bar.tsx
+```
+
+**Use in:** `frontend/src/pages/Dashboard.tsx` — the search bar is "always visible, top of page" per your IA.
+
+```tsx
+// frontend/src/pages/Dashboard.tsx
+import SearchComponent from "@/components/ui/animated-glowing-search-bar";
+
+// Wire to your hybrid search hook
+const { query, setQuery, results } = useRecipeSearch();
+
+<SearchComponent
+  value={query}
+  onChange={(e) => setQuery(e.target.value)}
+  onSearch={() => triggerSearch(query)}
+/>
+```
+
+**What to document in `.claude/skills/frontend-design/SKILL.md`:**
+> Search bar uses `animated-glowing-search-bar`. Wire `onChange` to Zustand/React Query search state. The filter icon slot maps to the filter sidebar/drawer (FR-8).
+
+---
+
+## Component 2 — Focus Cards
+
+**PRD anchors:** FR-4 (View Recipe), Flow 4 (Results grid), Dashboard IA (All Recipes grid view)
+
+**Install:**
+```bash
+npx shadcn@latest add https://21st.dev/r/aceternity/focus-cards
+# drops into: frontend/src/components/ui/focus-cards.tsx
+```
+
+**Use in:** `frontend/src/pages/Dashboard.tsx` and `frontend/src/pages/Discover.tsx`
+
+```tsx
+// frontend/src/components/recipe/RecipeGrid.tsx
+import { FocusCards } from "@/components/ui/focus-cards";
+
+// Transform your API recipes into the card shape
+const cards = recipes.map((r) => ({
+  title: r.name,
+  src: r.image_url ?? "/placeholder-food.jpg",
+  href: `/recipes/${r.id}`,          // add onClick routing
+  badge: r.is_ai_generated ? "✨ AI" : undefined,
+}));
+
+<FocusCards cards={cards} />
+```
+
+**What to document in `.claude/skills/ui-ux-pro-max/SKILL.md`:**
+> Recipe grid uses `FocusCards` — hover blurs siblings to spotlight a dish. Use `image_url` from the Recipe model. Wrap each card with `<Link to={...}>` for routing. Fallback to placeholder when `image_url` is null.
+
+---
+
+## Component 3 — Interactive Accordion
+
+**PRD anchors:** FR-1/FR-2 (Recipe detail display), Flow 4 (Recipe Detail Page), FR-19 (AI Parser output preview)
+
+**Install:**
+```bash
+npx shadcn@latest add https://21st.dev/r/jatin-yadav05/interactive-accordion
+# drops into: frontend/src/components/ui/interactive-accordion.tsx
+```
+
+**Use in:** `frontend/src/pages/RecipeDetail.tsx`
+
+```tsx
+// frontend/src/components/recipe/RecipeDetail.tsx
+import { UniqueAccordion } from "@/components/ui/interactive-accordion";
+
+// Map your recipe data model (from §12 of PRD) to accordion items
+const sections = [
+  { id: "01", title: "Ingredients",    content: <IngredientsList items={recipe.ingredients} /> },
+  { id: "02", title: "Instructions",   content: <StepsList steps={recipe.instructions} /> },
+  { id: "03", title: "Nutrition Info", content: <NutritionPanel recipe={recipe} /> },
+  { id: "04", title: "Tips & Notes",   content: <p>{recipe.description}</p> },
+];
+
+<UniqueAccordion items={sections} />
+```
+
+**What to document in `.claude/skills/ui-ux-pro-max/SKILL.md`:**
+> Recipe detail page uses `UniqueAccordion` for Ingredients / Instructions / Nutrition / Tips sections. Keeps the detail page scannable. Also used in AI parser preview (FR-19) to show the parsed structure before the user saves.
+
+---
+
+## Component 4 — Input With Tags
+
+**PRD anchors:** FR-5 (Status Tags), FR-6 (Filter by Tags), FR-8 (Filtered Search), Flow 2 (Recipe Creation — Status Tags toggle chips)
+
+**Install:**
+```bash
+npx shadcn@latest add https://21st.dev/r/chetanverma16/input-with-tags
+# drops into: frontend/src/components/ui/input-with-tags.tsx
+```
+
+**Use in two places:**
+
+```tsx
+// 1. frontend/src/components/recipe/RecipeForm.tsx (creation/edit)
+import { InputWithTags } from "@/components/ui/input-with-tags";
+
+// For cuisine/dietary/custom tags on a recipe
+<InputWithTags
+  label="Tags"
+  placeholder="Add tag (e.g. Vegan, Quick, Spicy)..."
+  value={form.tags}
+  onChange={(tags) => form.setTags(tags)}
+/>
+
+// 2. frontend/src/components/search/FilterPanel.tsx (search filters, FR-8)
+<InputWithTags
+  label="Filter by ingredient"
+  placeholder="Type ingredient and press Enter..."
+  value={filters.ingredients}
+  onChange={(ingredients) => setFilter('ingredients', ingredients)}
+/>
+```
+
+**What to document in `.claude/skills/frontend-design/SKILL.md`:**
+> `InputWithTags` used in RecipeForm for custom tags, and in FilterPanel for ingredient inclusion/exclusion filters (FR-8). Tags are stored as a `string[]` in the Recipe JSONB or as RecipeTag rows depending on type.
+
+---
+
+## Component 5 — Expandable Tabs
+
+**PRD anchors:** Dashboard IA (All Recipes / Favorites / To Try / Made Before tabs), Flow 6 (Shared With Me tab), FR-6 (filter by status tags)
+
+**Install:**
+```bash
+npx shadcn@latest add https://21st.dev/r/victorwelander/expandable-tabs
+# drops into: frontend/src/components/ui/expandable-tabs.tsx
+```
+
+**Use in:** `frontend/src/pages/Dashboard.tsx`
+
+```tsx
+import { ExpandableTabs } from "@/components/ui/expandable-tabs";
+import { Home, Heart, Bookmark, ChefHat, Share2 } from "lucide-react";
+
+const tabs = [
+  { title: "All Recipes",   icon: Home },
+  { title: "Favorites",     icon: Heart },
+  { title: "To Try",        icon: Bookmark },
+  { title: "Made Before",   icon: ChefHat },
+  { type: "separator" as const },
+  { title: "Shared With Me", icon: Share2 },  // real-time WebSocket updates (FR-14)
+];
+
+<ExpandableTabs
+  tabs={tabs}
+  activeColor="text-orange-500"          // food-theme accent
+  onChange={(index) => setActiveTab(index)}
+/>
+```
+
+**What to document in `.claude/skills/frontend-design/SKILL.md`:**
+> Dashboard tab bar uses `ExpandableTabs`. Tab indices map to: 0=All, 1=Favorites, 2=ToTry, 3=MadeBefore, 5=SharedWithMe. The "Shared With Me" tab badge count is driven by the WebSocket `recipe_shared` event (FR-14, §9.6 event schema).
+
+---
+
+## Where These Live in Your `.claude` Setup
+
+Your `.claude` folder follows a skills-based MD architecture. Here's exactly where to register each component:
+
+**`.claude/CLAUDE.md`** — add a UI Components section:
+```markdown
+## UI Component Library (21st.dev)
+All custom components live in `frontend/src/components/ui/`.
+Installed via `npx shadcn@latest add <url>`.
+See `.claude/skills/frontend-design/SKILL.md` for usage patterns.
+See `.claude/skills/ui-ux-pro-max/SKILL.md` for design decisions.
+```
+
+**`.claude/skills/frontend-design/SKILL.md`** — add per-component wiring notes (file paths, prop mappings, state connections to Zustand/React Query).
+
+**`.claude/skills/ui-ux-pro-max/SKILL.md`** — add design intent notes (why each component was chosen, hover states, accessibility notes, responsive behaviour for the assessment rubric's "UX polish" criterion).
+
+**`PRD_Recipe_Management_System.md`** — you can add a brief note under §6 (UX Flows) for each flow that references these components, so the hiring panel can trace design decisions back to requirements.
+
+---
+
+## Quick Reference
+
+| Component | Install URL | File path | PRD requirement |
+|---|---|---|---|
+| Animated Glowing Search Bar | `21st.dev/r/minhxthanh/animated-glowing-search-bar` | `ui/animated-glowing-search-bar.tsx` | FR-7, FR-8 |
+| Focus Cards | `21st.dev/r/aceternity/focus-cards` | `ui/focus-cards.tsx` | FR-4, Flow 4 |
+| Interactive Accordion | `21st.dev/r/jatin-yadav05/interactive-accordion` | `ui/interactive-accordion.tsx` | FR-1, FR-2 |
+| Input With Tags | `21st.dev/r/chetanverma16/input-with-tags` | `ui/input-with-tags.tsx` | FR-5, FR-6, FR-8 |
+| Expandable Tabs | `21st.dev/r/victorwelander/expandable-tabs` | `ui/expandable-tabs.tsx` | FR-6, FR-14, IA |
+
+All five install the same way via `npx shadcn@latest add <url>`, share `framer-motion` and `lucide-react` as the only new deps, and slot directly into your existing Vite + React 18 + TypeScript + Tailwind setup with zero config changes.

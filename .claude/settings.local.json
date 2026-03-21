@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c//**)",
+      "Bash(ls:*)",
+      "Bash(npm install)",
+      "Bash(docker compose exec:*)",
+      "Bash(xargs:*)",
+      "Bash(docker compose up:*)",
+      "Bash(docker compose build:*)",
+      "Bash(docker build:*)",
+      "Bash(docker compose cp:*)",
+      "Bash(python3:*)",
+      "Bash(python:*)",
+      "Bash(docker compose:*)",
+      "Bash(curl -s http://localhost:8000/health)",
+      "Bash(curl -s http://localhost:9091/healthz)",
+      "Bash(docker volume:*)",
+      "Bash(docker rm:*)",
+      "Bash(docker compose exec attu node -e \":*)",
+      "Bash(docker compose exec api bash -c \"cd /app && python -c \"\":*)",
+      "Read(//c/Users/wissa/.claude/**)",
+      "Bash(find C:/Users/wissa/.claude/plugins -name *.md -o -name *.json)",
+      "Bash(find C:/Users/wissa/.claude/plugins -name *.md)",
+      "Bash(find C:/Users/wissa/.claude -name *security*)",
+      "Bash(find C:/Users/wissa/.claude -path */security* -name *.md)",
+      "Bash(find 'C:/Users/wissa/New folder/Version3/.claude' -name *.md)"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\wissa\\New folder\\Version3\\docs",
+      "c:\\Users\\wissa\\New folder\\Version3\\docs\\plans",
+      "c:\\Users\\wissa\\.claude\\projects\\c--Users-wissa-New-folder-Version3\\memory"
+    ]
+  }
+}

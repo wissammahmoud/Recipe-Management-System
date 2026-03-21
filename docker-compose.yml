@@ -1,0 +1,218 @@
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 16 — primary data store
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-recipes}
+      POSTGRES_USER: ${POSTGRES_USER:-user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Redis 7 — cache, rate limiting, Pub/Sub, arq broker
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Milvus 2.4 — vector database for semantic recipe search
+  # ---------------------------------------------------------------------------
+  milvus:
+    image: milvusdb/milvus:v2.4.13
+    command: milvus run standalone
+    ports:
+      - "19530:19530"
+    volumes:
+      - milvusdata:/var/lib/milvus
+    environment:
+      ETCD_USE_EMBED: "true"
+      COMMON_STORAGETYPE: local
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9091/healthz || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # Text Embeddings Inference — RecipeBERT (768-dim, food-domain)
+  # First boot downloads ~440MB model weights into hf_cache volume.
+  # ---------------------------------------------------------------------------
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-latest
+    command: --model-id alexdseo/RecipeBERT --pooling mean --port 80
+    ports:
+      - "8080:80"
+    volumes:
+      - hf_cache:/data
+    environment:
+      HF_ENDPOINT: https://huggingface.co
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:80/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 600s
+
+  # ---------------------------------------------------------------------------
+  # FastAPI backend — REST API + WebSocket hub
+  # ---------------------------------------------------------------------------
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - imagedata:/app/static/images
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-recipes}
+      REDIS_URL: redis://redis:6379/0
+      MILVUS_HOST: milvus
+      MILVUS_PORT: "19530"
+      EMBEDDING_BASE_URL: http://embeddings:80
+      JWT_SECRET: ${JWT_SECRET}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      # AI settings are now loaded directly from .env via env_file below
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Observability
+      OPIK_BASE_URL: ${OPIK_BASE_URL:-}
+      OPIK_PROJECT_NAME: ${OPIK_PROJECT_NAME:-recipe-management}
+      OPIK_ENABLED: ${OPIK_ENABLED:-false}
+      SUPADATA_API_KEY: ${SUPADATA_API_KEY:-}
+      STATIC_IMAGES_PATH: /app/static/images
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      embeddings:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # arq worker — background jobs (AI calls, embeddings, image processing)
+  # ---------------------------------------------------------------------------
+  worker:
+    build: ./backend
+    command: arq app.worker.WorkerSettings
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-recipes}
+      REDIS_URL: redis://redis:6379/0
+      MILVUS_HOST: milvus
+      MILVUS_PORT: "19530"
+      EMBEDDING_BASE_URL: http://embeddings:80
+      JWT_SECRET: ${JWT_SECRET}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      # AI settings are now loaded directly from .env via env_file below
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Observability
+      OPIK_BASE_URL: ${OPIK_BASE_URL:-}
+      OPIK_PROJECT_NAME: ${OPIK_PROJECT_NAME:-recipe-management}
+      OPIK_ENABLED: ${OPIK_ENABLED:-false}
+      SUPADATA_API_KEY: ${SUPADATA_API_KEY:-}
+      STATIC_IMAGES_PATH: /app/static/images
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      embeddings:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # Attu — Milvus GUI (collections, indexes, data browser)
+  # Access at http://localhost:3000 — connect to milvus:19530
+  # ---------------------------------------------------------------------------
+  attu:
+    image: zilliz/attu:v2.4
+    ports:
+      - "3000:3000"
+    environment:
+      MILVUS_URL: milvus:19530
+    depends_on:
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Vite + React frontend
+  # ---------------------------------------------------------------------------
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000
+      VITE_WS_BASE_URL: ws://localhost:8000
+    depends_on:
+      - api
+
+  # ---------------------------------------------------------------------------
+  # Prometheus — metrics collection
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+
+  # ---------------------------------------------------------------------------
+  # Grafana — dashboards (optional, activate with --profile monitoring)
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    profiles:
+      - monitoring
+    depends_on:
+      - prometheus
+
+volumes:
+  pgdata:
+  redisdata:
+  milvusdata:
+  imagedata:
+  hf_cache:
